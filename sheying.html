@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UAV 智能电网巡检终端 | MaixCAM System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-cyan: #00f3ff;
+            --primary-orange: #ff9d00;
+            --alert-red: #ff3333;
+            --bg-dark: #0a0b10;
+            --panel-bg: rgba(16, 20, 30, 0.85);
+            --grid-color: rgba(0, 243, 255, 0.1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-dark);
+            background-image: 
+                linear-gradient(0deg, transparent 24%, var(--grid-color) 25%, var(--grid-color) 26%, transparent 27%, transparent 74%, var(--grid-color) 75%, var(--grid-color) 76%, transparent 77%, transparent),
+                linear-gradient(90deg, transparent 24%, var(--grid-color) 25%, var(--grid-color) 26%, transparent 27%, transparent 74%, var(--grid-color) 75%, var(--grid-color) 76%, transparent 77%, transparent);
+            background-size: 50px 50px;
+            color: #e0e0e0;
+            font-family: 'Rajdhani', sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 顶部导航栏 */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 30px;
+            background: linear-gradient(90deg, rgba(0,20,30,0.9) 0%, rgba(0,40,60,0.4) 50%, rgba(0,20,30,0.9) 100%);
+            border-bottom: 1px solid var(--primary-cyan);
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.2);
+            z-index: 10;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .brand h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 24px;
+            letter-spacing: 2px;
+            color: var(--primary-cyan);
+            text-shadow: 0 0 10px var(--primary-cyan);
+        }
+
+        .brand .tagline {
+            font-size: 12px;
+            color: var(--primary-orange);
+            border: 1px solid var(--primary-orange);
+            padding: 2px 6px;
+            border-radius: 2px;
+            letter-spacing: 1px;
+        }
+
+        /* 控制面板区域 */
+        .controls-wrapper {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .input-group {
+            position: relative;
+        }
+
+        .input-group label {
+            position: absolute;
+            top: -8px;
+            left: 10px;
+            background: #000;
+            font-size: 10px;
+            color: #888;
+            padding: 0 4px;
+        }
+
+        input {
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid #444;
+            color: var(--primary-cyan);
+            padding: 8px 12px;
+            font-family: 'Rajdhani', monospace;
+            font-size: 16px;
+            outline: none;
+            transition: all 0.3s;
+            width: 140px;
+        }
+
+        input:focus {
+            border-color: var(--primary-cyan);
+            box-shadow: 0 0 8px rgba(0, 243, 255, 0.3);
+        }
+
+        button {
+            background: rgba(0, 243, 255, 0.1);
+            border: 1px solid var(--primary-cyan);
+            color: var(--primary-cyan);
+            padding: 8px 20px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        button:hover {
+            background: var(--primary-cyan);
+            color: #000;
+            box-shadow: 0 0 15px var(--primary-cyan);
+        }
+
+        /* 主内容区 - 双屏布局 */
+        .main-display {
+            flex: 1;
+            display: flex;
+            padding: 20px;
+            gap: 20px;
+            position: relative;
+        }
+
+        /* 视频容器通用样式 */
+        .stream-container {
+            flex: 1;
+            background: #000;
+            position: relative;
+            border: 1px solid #333;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.8);
+        }
+
+        /* 视频流样式 */
+        .stream-img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* 保持比例，可能有黑边，适合监控 */
+            opacity: 0.9;
+        }
+
+        /* HUD 覆盖层 */
+        .hud-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* 摄像头1 - 导航模式 (Cyan) */
+        .cam-nav {
+            border: 1px solid rgba(0, 243, 255, 0.3);
+        }
+        .cam-nav .hud-corner { border-color: var(--primary-cyan); }
+        .cam-nav .hud-text { color: var(--primary-cyan); }
+        .cam-nav .crosshair { border-color: var(--primary-cyan); }
+        .cam-nav .crosshair::after { background: var(--primary-cyan); }
+
+        /* 摄像头2 - 热成像模式 (Orange) */
+        .cam-thermal {
+            border: 1px solid rgba(255, 157, 0, 0.3);
+        }
+        .cam-thermal .stream-img {
+            filter: contrast(1.2) sepia(0.2); /* 简单的滤镜模拟 */
+        }
+        .cam-thermal .hud-corner { border-color: var(--primary-orange); }
+        .cam-thermal .hud-text { color: var(--primary-orange); }
+        .cam-thermal .crosshair { border-color: var(--primary-orange); }
+        .cam-thermal .crosshair::after { background: var(--primary-orange); }
+
+        /* HUD 元素细节 */
+        .hud-header {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 14px;
+            background: rgba(0,0,0,0.7);
+            padding: 2px 8px;
+            letter-spacing: 2px;
+        }
+
+        .hud-status {
+            position: absolute;
+            bottom: 15px;
+            left: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .hud-data-right {
+            position: absolute;
+            top: 50px;
+            right: 20px;
+            text-align: right;
+            font-size: 12px;
+            line-height: 1.8;
+            font-family: 'Share Tech Mono', monospace;
+            opacity: 0.8;
+        }
+
+        /* 十字准星 */
+        .crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 60px;
+            height: 60px;
+            transform: translate(-50%, -50%);
+            border: 1px solid;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0.6;
+        }
+        .crosshair::before {
+            content: '';
+            position: absolute;
+            width: 80px;
+            height: 1px;
+            background: currentColor;
+            opacity: 0.5;
+        }
+        .crosshair::after {
+            content: '';
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+        }
+        .crosshair-v-line {
+            position: absolute;
+            height: 80px;
+            width: 1px;
+            background: currentColor;
+            opacity: 0.5;
+        }
+
+        /* 四角装饰 */
+        .hud-corner {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            border: 2px solid;
+            transition: all 0.5s;
+        }
+        .tl { top: 10px; left: 10px; border-right: none; border-bottom: none; }
+        .tr { top: 10px; right: 10px; border-left: none; border-bottom: none; }
+        .bl { bottom: 10px; left: 10px; border-right: none; border-top: none; }
+        .br { bottom: 10px; right: 10px; border-left: none; border-top: none; }
+
+        /* 扫描线动画 */
+        .scan-line {
+            position: absolute;
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(to bottom, transparent, rgba(255,255,255,0.2), transparent);
+            top: 0;
+            animation: scan 4s infinite linear;
+            pointer-events: none;
+        }
+
+        @keyframes scan {
+            0% { top: -10%; }
+            100% { top: 110%; }
+        }
+
+        /* 底部信息栏 */
+        .dashboard-footer {
+            height: 60px;
+            background: #0f1218;
+            border-top: 1px solid #333;
+            display: flex;
+            align-items: center;
+            padding: 0 30px;
+            justify-content: space-between;
+            font-size: 14px;
+            font-family: 'Orbitron', monospace;
+        }
+
+        .telemetry-group {
+            display: flex;
+            gap: 40px;
+        }
+        .telemetry-item {
+            display: flex;
+            flex-direction: column;
+        }
+        .telemetry-label {
+            font-size: 10px;
+            color: #666;
+            margin-bottom: 2px;
+        }
+        .telemetry-value {
+            color: #fff;
+            font-size: 18px;
+            min-width: 60px;
+        }
+
+        /* 状态闪烁 */
+        .blink { animation: blinker 1.5s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0; } }
+        
+        /* 响应式调整 */
+        @media (max-width: 900px) {
+            .main-display { flex-direction: column; }
+            input { width: 100px; }
+            .brand h1 { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="brand">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary-cyan)" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+            </svg>
+            <div>
+                <h1>SKY-EYE <span style="color:#fff">OS</span></h1>
+            </div>
+            <span class="tagline">GRID PATROL UNIT-07</span>
+        </div>
+        
+        <div class="controls-wrapper">
+            <div class="input-group">
+                <label>CAM 01 (OPTICAL)</label>
+                <input type="text" id="ip1" value="192.168.36.136">
+            </div>
+            <div class="input-group">
+                <label>CAM 02 (THERMAL)</label>
+                <input type="text" id="ip2" value="10.245.82.1">
+            </div>
+            <div class="input-group">
+                <label>PORT</label>
+                <input type="text" id="port" value="8000" style="width: 80px;">
+            </div>
+            <button onclick="connectStreams()">CONNECT LINK</button>
+        </div>
+    </header>
+
+    <div class="main-display">
+        <div class="stream-container cam-nav">
+            <img id="stream1" class="stream-img" src="" alt="NO SIGNAL" onerror="this.style.display='none'">
+            
+            <div class="hud-overlay">
+                <div class="scan-line"></div>
+                <div class="hud-corner tl"></div>
+                <div class="hud-corner tr"></div>
+                <div class="hud-corner bl"></div>
+                <div class="hud-corner br"></div>
+                
+                <div class="hud-header hud-text">OPTICAL NAVIGATION /// CAM_01</div>
+                
+                <div class="crosshair hud-text">
+                    <div class="crosshair-v-line"></div>
+                </div>
+
+                <div class="hud-data-right hud-text">
+                    <span id="nav-pitch">PITCH: 0.0°</span><br>
+                    <span id="nav-roll">ROLL: 0.0°</span><br>
+                    <span>ZOOM: 1.0x</span><br>
+                    <span>ISO: AUTO</span>
+                </div>
+
+                <div class="hud-status hud-text">
+                    STATUS: <span id="status1">STANDBY</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="stream-container cam-thermal">
+            <img id="stream2" class="stream-img" src="" alt="NO SIGNAL" onerror="this.style.display='none'">
+            
+            <div class="hud-overlay">
+                <div class="hud-corner tl"></div>
+                <div class="hud-corner tr"></div>
+                <div class="hud-corner bl"></div>
+                <div class="hud-corner br"></div>
+                
+                <div class="hud-header hud-text" style="display:flex; align-items:center; gap:10px;">
+                    THERMAL SPECTRUM /// CAM_02
+                    <span class="blink" style="color:var(--primary-orange); font-size:10px;">● REC</span>
+                </div>
+                
+                <div class="crosshair hud-text">
+                    <div class="crosshair-v-line"></div>
+                </div>
+
+                <div class="hud-data-right hud-text">
+                    <span>MAX TEMP: <span id="temp-max">--</span>°C</span><br>
+                    <span>MIN TEMP: 24.2°C</span><br>
+                    <span style="color:var(--alert-red)">EMF: DETECTED</span><br>
+                    <span>MODE: IRONBOW</span>
+                </div>
+
+                <div class="hud-status hud-text">
+                    STATUS: <span id="status2">STANDBY</span>
+                </div>
+                
+                <div style="position:absolute; top:40%; right:30%; border:1px dashed var(--alert-red); padding:5px; color:var(--alert-red); font-size:10px;">
+                    HOTSPOT ANALYSIS
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="dashboard-footer">
+        <div class="telemetry-group">
+            <div class="telemetry-item">
+                <span class="telemetry-label">ALTITUDE (AGL)</span>
+                <span class="telemetry-value" style="color:var(--primary-cyan)"><span id="val-alt">145.2</span> m</span>
+            </div>
+            <div class="telemetry-item">
+                <span class="telemetry-label">LINE VOLTAGE</span>
+                <span class="telemetry-value" style="color:var(--primary-orange)"><span id="val-volt">220</span> kV</span>
+            </div>
+            <div class="telemetry-item">
+                <span class="telemetry-label">AIR SPEED</span>
+                <span class="telemetry-value"><span id="val-spd">12.4</span> m/s</span>
+            </div>
+        </div>
+
+        <div class="telemetry-group">
+            <div class="telemetry-item" style="text-align:right">
+                <span class="telemetry-label">BATTERY</span>
+                <span class="telemetry-value" style="color:#0f0">87%</span>
+            </div>
+            <div class="telemetry-item" style="text-align:right">
+                <span class="telemetry-label">GPS COORD</span>
+                <span class="telemetry-value" style="font-size:14px; letter-spacing:1px;">N 32°14'22"<br>E 118°46'10"</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 连接视频流逻辑
+        function connectStreams() {
+            const ip1 = document.getElementById('ip1').value;
+            const ip2 = document.getElementById('ip2').value;
+            const port = document.getElementById('port').value;
+            
+            updateStream('stream1', 'status1', ip1, port);
+            updateStream('stream2', 'status2', ip2, port);
+        }
+        
+        function updateStream(imgId, statusId, ip, port) {
+            const img = document.getElementById(imgId);
+            const status = document.getElementById(statusId);
+            
+            img.style.display = 'block';
+            status.textContent = 'CONNECTING...';
+            // 添加随机数防止缓存
+            img.src = `http://${ip}:${port}/stream?t=${Date.now()}`;
+            
+            img.onload = () => {
+                status.innerHTML = '<span style="color:#0f0">ONLINE /// 30 FPS</span>';
+            };
+            
+            img.onerror = () => {
+                status.innerHTML = '<span style="color:red">OFFLINE - RETRYING</span>';
+                img.style.display = 'none';
+                setTimeout(() => updateStream(imgId, statusId, ip, port), 5000);
+            };
+        }
+
+        // 模拟遥测数据波动，增加真实感
+        function simulateTelemetry() {
+            // 随机波动函数
+            const fluctuate = (base, variance) => (base + (Math.random() * variance * 2 - variance)).toFixed(1);
+            const fluctuateInt = (base, variance) => Math.floor(base + (Math.random() * variance * 2 - variance));
+
+            // 更新高度
+            document.getElementById('val-alt').innerText = fluctuate(145, 2);
+            // 更新速度
+            document.getElementById('val-spd').innerText = fluctuate(12, 1.5);
+            // 更新电压 (模拟高压线感应)
+            document.getElementById('val-volt').innerText = fluctuateInt(220, 5);
+            // 更新热成像最高温
+            document.getElementById('temp-max').innerText = fluctuate(65, 3);
+            
+            // 姿态角模拟
+            document.getElementById('nav-pitch').innerText = `PITCH: ${fluctuate(2, 0.5)}°`;
+            document.getElementById('nav-roll').innerText = `ROLL: ${fluctuate(0, 1.5)}°`;
+
+            setTimeout(simulateTelemetry, 800); // 每800毫秒更新一次
+        }
+
+        window.onload = () => {
+            connectStreams();
+            simulateTelemetry();
+        };
+    </script>
+</body>
+</html>
